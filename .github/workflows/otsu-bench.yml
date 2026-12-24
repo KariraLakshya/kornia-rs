@@ -1,0 +1,37 @@
+name: Otsu native bench
+on:
+  push:
+    branches: [bench/otsu-native]
+permissions:
+  contents: read
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Machine
+        run: uname -r; lscpu | grep -E 'Model name|^CPU\(s\)|Thread|L2|L3|Hypervisor'
+      - name: Tools
+        run: |
+          rustup toolchain install 1.98.1 --profile minimal
+          rustup default 1.98.1
+          pip install --break-system-packages numpy opencv-python-headless==5.1.0.*
+          python3 -c "import cv2; print(cv2.__version__, cv2.ipp.useIPP())"
+      - name: Build both limits
+        run: |
+          mkdir -p "$RUNNER_TEMP/bins"
+          cp -r ci-bench "$RUNNER_TEMP/ci-bench"
+          for v in new:fe490ee8 old:b14171d7; do
+            git checkout -q --detach "${v#*:}"
+            exe=$(cargo bench -p kornia-imgproc --bench bench_histogram --no-run 2>&1 | tee /dev/stderr | sed -nE 's/.*Executable.*\((.*)\)/\1/p')
+            cp "$exe" "$RUNNER_TEMP/bins/bench_${v%%:*}"
+          done
+          ! cmp -s "$RUNNER_TEMP/bins/bench_new" "$RUNNER_TEMP/bins/bench_old"
+      - name: Time
+        run: bash "$RUNNER_TEMP/ci-bench/run.sh" "$RUNNER_TEMP/bins"
+      - name: Raw numbers
+        run: cat "$RUNNER_TEMP/ci-bench/raw.txt"
